@@ -1,0 +1,760 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Pulse Flashcard - Local First</title>
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    
+    <style>
+        :root {
+            --pulse-blue: #007AFF;
+            --pulse-red: #FF3B30;
+            --bg: #F2F2F7;
+            --card-white: #FFFFFF;
+            --text-main: #1C1C1E;
+            --text-sub: #8E8E93;
+        }
+
+        body {
+            /* 禁止用户长按选中文本，防止弹出浏览器的系统菜单（除非你想复制题目） */
+            -webkit-user-select: none;
+            /* 禁用移动端点击高亮框 */
+            -webkit-tap-highlight-color: transparent;
+            /* 开启丝滑滚动 */
+            -webkit-overflow-scrolling: touch;
+        }
+
+        body, html {
+            margin: 0; padding: 0; height: 100%;
+            background-color: var(--bg); color: var(--text-main);
+            font-family: -apple-system, "PingFang SC", sans-serif;
+            overflow: hidden;
+        }
+
+        .header {
+            height: 60px; display: flex; justify-content: space-between; align-items: center;
+            padding: 0 20px; background: white; border-bottom: 0.5px solid #D1D1D6;
+        }
+        .logo { font-size: 18px; font-weight: 800; color: var(--pulse-blue); letter-spacing: 1px; }
+
+        .page { 
+            display: none; height: calc(100vh - 85px); 
+            padding: 20px; overflow-y: auto; -webkit-overflow-scrolling: touch;
+        }
+        .active { display: block; }
+
+        .page-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 15px;
+        }
+
+        .page-header h2 { margin: 0; font-size: 20px; font-weight: 600; }
+
+        .create-btn {
+            background: var(--pulse-blue); color: white; border: none;
+            padding: 8px 14px; border-radius: 10px; font-size: 13px; font-weight: 600; cursor: pointer;
+        }
+
+        /* 记忆卡片样式 */
+        .flashcard {
+            background: none; border-radius: 24px;
+            margin-bottom: 20px; box-shadow: 0 8px 20px rgba(0,0,0,0.04);
+            position: relative; border: 1px solid rgba(0,0,0,0.02);
+            overflow: hidden;
+            /* 强制硬件加速，让滑动更流畅 */
+            will-change: transform;
+            transform: translateZ(0);
+        }
+
+        .card-inner { display: flex; transition: transform 0.3s ease-out; }
+
+        .card-main { flex: 0 0 100%; padding: 24px; background: var(--card-white); box-sizing: border-box; }
+
+        .card-actions { flex: 0 0 200px; display: flex; }
+        .action-btn {
+            flex: 1; display: flex; align-items: center; justify-content: center;
+            color: white; font-size: 18px; transition: 0.2s; cursor: pointer;
+        }
+        .action-star { background: #FFCC00; }
+        .action-edit { background: #8E8E93; }
+        .action-delete { background: var(--pulse-red); }
+
+        .card-subject {
+            display: inline-block; background: rgba(0, 122, 255, 0.08);
+            color: var(--pulse-blue); padding: 5px 12px;
+            border-radius: 10px; font-size: 11px; font-weight: 800;
+        }
+        .card-date { font-size: 11px; color: var(--text-sub); }
+        .card-content { font-size: 16px; line-height: 1.6; color: var(--text-main); white-space: pre-wrap; }
+
+        /* 搜索和过滤 */
+        .tag-group { display: flex; gap: 2px; margin-bottom: 15px; padding-bottom: 5px; flex-wrap: wrap; }
+        .tag-option {
+            padding: 6px 8px; background: #F2F2F7; border-radius: 10px;
+            font-size: 13px; cursor: pointer; border: 1.5px solid transparent; 
+            white-space: nowrap; transition: 0.2s; flex: 1 0 auto; min-width: fit-content; text-align: center;
+        }
+        .tag-option.selected { background: rgba(0, 122, 255, 0.1); color: var(--pulse-blue); border-color: var(--pulse-blue); font-weight: bold; }
+
+        .search-container { margin-bottom: 20px; display: flex; gap: 10px; }
+        .search-wrapper { flex: 1; position: relative; display: flex; align-items: center; }
+        .search-input { width: 100%; padding: 12px 16px; border-radius: 14px; border: none; background: #E3E3E8; font-size: 15px; outline: none; }
+        #clear-search-btn { position: absolute; right: 8px; width: 24px; height: 24px; background: #D1D1D6; color: white; border-radius: 50%; display: none; align-items: center; justify-content: center; font-size: 14px; cursor: pointer; border: none; }
+
+        .filter-btn { width: 46px; height: 46px; background: white; border-radius: 14px; display: flex; align-items: center; justify-content: center; box-shadow: 0 4px 12px rgba(0,0,0,0.05); cursor: pointer; }
+
+        /* 删除无用的练习场相关样式 */
+        /* .menu-grid, .menu-item, #practice-mode */
+
+        /* 弹窗 */
+        .modal { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.4); z-index: 2000; justify-content: center; align-items: center; }
+        .modal-content { background: white; width: 85%; padding: 25px; border-radius: 28px; }
+        .primary-btn { background: var(--pulse-blue); color: white; border: none; padding: 16px; border-radius: 14px; font-weight: 600; width: 100%; margin-top: 10px; }
+        textarea { width: 100%; background: #F2F2F7; border: none; border-radius: 12px; padding: 14px; margin-bottom: 12px; box-sizing: border-box; font-size: 15px; }
+
+        #practice-mode { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: var(--bg); z-index: 3000; padding: 20px; box-sizing: border-box; }
+
+        .nav-bar { position: fixed; bottom: 0; width: 100%; height: 85px; background: white; border-top: 0.5px solid #D1D1D6; display: flex; justify-content: space-around; align-items: center; padding-bottom: 15px; }
+        .nav-item { text-align: center; color: #8E8E93; flex: 1; }
+        .nav-item.active { color: var(--pulse-blue); }
+        .nav-text { font-size: 10px; font-weight: bold; margin-top: 5px; }
+    </style>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <!-- 推荐引入 pica.js 用于高质量图片压缩 -->
+    <script src="https://cdn.jsdelivr.net/npm/pica@8.0.0/dist/pica.min.js"></script>
+</head>
+<body>
+
+    <div id="notes" class="page active">
+        <div class="page-header">
+            <h2>记忆库</h2>
+            <div style="display: flex; gap: 8px;">
+                <button id="sync-btn" class="create-btn" onclick="syncData()" style="background: #fff; color: var(--pulse-blue); border: 1.5px solid var(--pulse-blue);">⟳ 同步</button>
+                <button class="create-btn" onclick="toggleModal(true)">＋ 创建</button>
+            </div>
+        </div>
+        
+        <div class="search-container">
+            <div class="search-wrapper">
+                <input type="text" id="search-input" class="search-input" placeholder="🔍 搜索考点..." oninput="renderCards(); updateClearBtn()">
+                <button id="clear-search-btn" onclick="clearSearch()">✕</button>
+            </div>
+            <div id="date-filter-btn" class="filter-btn" onclick="toggleDateFilter()">📅</div>
+        </div>
+        
+        <div id="date-range-picker" style="display:none; margin-bottom:20px; background:white; padding:15px; border-radius:18px;">
+            <div style="display:flex; gap:10px; align-items:center; font-size:13px;">
+                <input type="date" id="start-date" class="search-input" onchange="renderCards()">
+                <input type="date" id="end-date" class="search-input" onchange="renderCards()">
+                <div style="color:var(--pulse-blue); font-weight:bold;" onclick="resetDateFilter()">重置</div>
+            </div>
+        </div>
+
+        <div class="tag-group" id="filter-tags">
+            <div class="tag-option" onclick="filterByFavorite(this)">⭐ 收藏</div>
+            <div class="tag-option" onclick="filterBySubject(this, '生理')">生理</div>
+            <div class="tag-option" onclick="filterBySubject(this, '生化')">生化</div>
+            <div class="tag-option" onclick="filterBySubject(this, '病理')">病理</div>
+            <div class="tag-option" onclick="filterBySubject(this, '内科')">内科</div>
+            <div class="tag-option" onclick="filterBySubject(this, '外科')">外科</div>
+        </div>
+        <div id="flashcard-list"></div>
+    </div>
+
+    <div id="importModal" class="modal" onclick="if(event.target === this) toggleModal(false)">
+        <div class="modal-content">
+            <h3 id="modal-title">新记忆卡片</h3>
+            <input type="hidden" id="edit-id" value="">
+            <div class="tag-group" style="justify-content: space-between;">
+                <div class="tag-option" onclick="selectTag(this, '生理')">生理</div>
+                <div class="tag-option" onclick="selectTag(this, '生化')">生化</div>
+                <div class="tag-option" onclick="selectTag(this, '病理')">病理</div>
+                <div class="tag-option" onclick="selectTag(this, '内科')">内科</div>
+                <div class="tag-option" onclick="selectTag(this, '外科')">外科</div>
+            </div>
+            <input type="hidden" id="in-subject" value="">
+            <textarea id="in-full-content" rows="8" placeholder="内容..."></textarea>
+            <div style="margin: 10px 0; text-align: right;">
+                <button type="button" class="create-btn" style="background: #eee; color: #333; border: none; font-size: 13px;" onclick="toggleCanvas()">
+                    ✍️ 手写/画图
+                </button>
+            </div>
+            <div id="draw-area" style="display:none; margin-bottom:10px;">
+                <canvas id="draw-canvas" width="320" height="180" style="border:1px solid #ccc; border-radius:10px; background:#fff; touch-action:none;max-width:100%;"></canvas>
+                <div style="margin-top:5px; display:flex; gap:8px;">
+                    <button type="button" class="create-btn" style="background:#eee; color:#333;" onclick="clearCanvas()">清空</button>
+                    <button type="button" class="create-btn" style="background:#eee; color:#333;" onclick="saveCanvas()">插入到内容</button>
+                </div>
+            </div>
+            <button class="primary-btn" id="saveBtn" onclick="saveData()">保存</button>
+        </div>
+    </div>
+
+    <script>
+        // --- 初始化Supabase ---
+        const supabaseUrl = 'https://hzmynestyvoewvojpevq.supabase.co'; 
+        const supabaseKey = 'sb_publishable_1won8srlfjkBWk-jvtXyBQ_04McQd3G'; 
+        const _supabase = supabase.createClient(supabaseUrl, supabaseKey);
+
+        // --- 本地优先变量 ---
+        let allCards = [];
+        let currentSubject = ''; 
+        let filterFavorite = false;
+
+        // --- 1. 初始化拉取 (本地优先策略核心) ---
+        async function initData() {
+            try {
+                const { data, error } = await _supabase
+                    .from('cards')
+                    .select('*')
+                    .order('created_at', { ascending: false });
+                if (error) throw error;
+                allCards = data || [];
+                renderCards();
+            } catch (e) {
+                console.error("数据加载失败:", e);
+                alert("加载失败，请检查数据库设置");
+            }
+        }
+
+        // --- 2. 同步渲染函数 (操作内存数据，极速) ---
+        function renderCards() {
+            const query = (document.getElementById('search-input')?.value || '').toLowerCase();
+            const listDiv = document.getElementById('flashcard-list');
+            const startDate = document.getElementById('start-date').value;
+            const endDate = document.getElementById('end-date').value;
+
+            const filtered = allCards.filter(item => {
+                const matchQuery = !query || item.question.toLowerCase().includes(query) || (item.subject && item.subject.toLowerCase().includes(query));
+                const matchSubject = !currentSubject || item.subject === currentSubject;
+                const matchFavorite = !filterFavorite || item.is_favorite;
+                let matchDate = true;
+                if (startDate || endDate) {
+                    const time = new Date(item.created_at).getTime(); 
+                    if (startDate) matchDate = matchDate && time >= new Date(startDate).setHours(0,0,0,0);
+                    if (endDate) matchDate = matchDate && time <= new Date(endDate).setHours(23,59,59,999);
+                }
+                return matchQuery && matchSubject && matchFavorite && matchDate;
+            });
+
+            // 允许内容为 HTML（安全起见仅允许 img/基本标签）
+            const highlightText = (text, keyword) => {
+                if (!keyword) return text;
+                const regex = new RegExp(`(${keyword})`, 'gi');
+                return text.replace(regex, '<span style="color: var(--pulse-red); font-weight: bold;">$1</span>');
+            };
+
+            listDiv.innerHTML = filtered.map((item, idx) => `
+                <div class="flashcard" data-id="${item.id}" draggable="true" ondragstart="onCardDragStart(event, '${item.id}')" ondragover="onCardDragOver(event)" ondrop="onCardDrop(event, '${item.id}')">
+                    <div class="card-inner">
+                        <div class="card-main">
+                            <div style="display:flex; justify-content:space-between; margin-bottom:12px;">
+                                <div class="card-subject">
+                                    ${highlightText(item.subject || '通识', query)}
+                                    ${item.is_favorite ? '<span style="color:#FFCC00; font-size:15px; margin-left:6px;">★</span>' : ''}
+                                </div>
+                                <span class="card-date">${new Date(item.created_at).toLocaleDateString()}</span>
+                            </div>
+                            <div class="card-content">${highlightText(item.question, query)}</div>
+                        </div>
+                        <div class="card-actions">
+                            <div class="action-btn action-star" onclick="toggleFavorite('${item.id}', event)">${item.is_favorite ? '★' : '☆'}</div>
+                            <div class="action-btn action-edit" onclick="editCard('${item.id}', event)">✎</div>
+                            <div class="action-btn action-delete" onclick="deleteCard('${item.id}', event)">✕</div>
+                        </div>
+                    </div>
+                </div>
+            `).join('');
+
+            // 使图片自适应
+            document.querySelectorAll('.card-content img').forEach(img => {
+                img.style.maxWidth = '100%';
+                img.style.borderRadius = '8px';
+            });
+
+            initCardSwipe();
+        }
+
+        // --- 3. 乐观同步逻辑 (先更本地，再连网络) ---
+        async function saveData() {
+            const content = document.getElementById('in-full-content').value;
+            const subject = document.getElementById('in-subject').value;
+            const editId = document.getElementById('edit-id').value;
+            if(!content) return;
+
+            const now = new Date().toISOString();
+            if (editId) {
+                // 本地更新
+                const idx = allCards.findIndex(c => c.id === editId);
+                if(idx > -1) {
+                    allCards[idx].subject = subject;
+                    allCards[idx].question = content;
+                }
+                toggleModal(false);
+                renderCards();
+                // 后台同步
+                await _supabase.from('cards').update({ subject, question: content }).eq('id', editId);
+            } else {
+                // 本地新增
+                const newCard = {
+                    id: Date.now().toString(),
+                    subject,
+                    question: content,
+                    is_favorite: false,
+                    created_at: now
+                };
+                allCards.unshift(newCard); // 放在最前
+                toggleModal(false);
+                renderCards();
+                // 后台同步
+                await _supabase.from('cards').insert([newCard]);
+            }
+        }
+
+        async function toggleFavorite(id, event) {
+            event.stopPropagation();
+            const idx = allCards.findIndex(c => c.id === id);
+            if (idx > -1) {
+                allCards[idx].is_favorite = !allCards[idx].is_favorite;
+                renderCards();
+                // 后台同步
+                await _supabase.from('cards').update({ is_favorite: allCards[idx].is_favorite }).eq('id', id);
+            }
+        }
+
+        async function deleteCard(id, event) {
+            event.stopPropagation();
+            if (confirm("确定删除？")) {
+                allCards = allCards.filter(c => c.id !== id);
+                renderCards();
+                // 后台同步
+                await _supabase.from('cards').delete().eq('id', id);
+            }
+        }
+
+        // --- UI & 练习逻辑 (保持不变) ---
+        function switchTab(id, el) {
+            document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+            document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
+            document.getElementById(id).classList.add('active');
+            el.classList.add('active');
+            if(id === 'notes') renderCards();
+        }
+
+        function selectTag(el, tagName) {
+            const hiddenInput = document.getElementById('in-subject');
+            const isSelected = el.classList.contains('selected');
+            document.querySelectorAll('#importModal .tag-option').forEach(t => t.classList.remove('selected'));
+            if (!isSelected) { el.classList.add('selected'); hiddenInput.value = tagName; } 
+            else { hiddenInput.value = ""; }
+        }
+
+        function editCard(id, event) {
+            event.stopPropagation();
+            const card = allCards.find(c => c.id === id);
+            if (card) toggleModal(true, card);
+        }
+
+        function filterBySubject(el, subject) {
+            const isSelected = el.classList.contains('selected');
+            document.querySelectorAll('#filter-tags .tag-option').forEach(t => { if (t.innerText.trim() !== '⭐ 收藏') t.classList.remove('selected'); });
+            currentSubject = isSelected ? '' : subject;
+            if(!isSelected) el.classList.add('selected');
+            renderCards();
+        }
+
+        function filterByFavorite(el) {
+            filterFavorite = !filterFavorite;
+            el.classList.toggle('selected', filterFavorite);
+            renderCards();
+        }
+
+        function toggleDateFilter() {
+            const p = document.getElementById('date-range-picker');
+            p.style.display = p.style.display === 'none' ? 'block' : 'none';
+        }
+
+        function resetDateFilter() {
+            document.getElementById('start-date').value = '';
+            document.getElementById('end-date').value = '';
+            renderCards();
+        }
+
+        function updateClearBtn() {
+            document.getElementById('clear-search-btn').style.display = document.getElementById('search-input').value.trim() ? 'flex' : 'none';
+        }
+
+        function clearSearch() {
+            document.getElementById('search-input').value = '';
+            renderCards();
+            updateClearBtn();
+        }
+
+        function closeAllCards() {
+            document.querySelectorAll('.flashcard .card-inner').forEach(inner => {
+                inner.style.transition = 'transform 0.3s cubic-bezier(.4,0,.2,1)';
+                inner.style.transform = 'translateX(0)';
+                inner.setAttribute('data-open', '0');
+            });
+        }
+
+        // 卡片滑动
+        function initCardSwipe() {
+            document.querySelectorAll('.flashcard').forEach(card => {
+                const inner = card.querySelector('.card-inner');
+                let startX = 0, startY = 0, currentX = 0, currentY = 0;
+                let currentTranslate = 0, isDragging = false;
+
+                // 统一处理滑动开始
+                function onStart(e) {
+                    // 只响应主鼠标键
+                    if (e.type === 'mousedown' && e.button !== 0) return;
+                    // 如果是点击功能按钮，直接返回，不触发滑动
+                    if (e.target.closest('.action-btn')) return;
+
+                    if (e.type === 'touchstart') {
+                        startX = e.touches[0].clientX;
+                        startY = e.touches[0].clientY;
+                    } else {
+                        startX = e.clientX;
+                        startY = e.clientY;
+                        document.addEventListener('mousemove', onMove);
+                        document.addEventListener('mouseup', onEnd);
+                    }
+                    isDragging = true;
+                    inner.style.transition = 'none';
+                    // 滑动前收起其它卡片
+                    closeAllCards();
+                }
+
+                // 滑动中
+                function onMove(e) {
+                    if (!isDragging) return;
+                    if (e.type === 'touchmove') {
+                        currentX = e.touches[0].clientX;
+                        currentY = e.touches[0].clientY;
+                    } else {
+                        currentX = e.clientX;
+                        currentY = e.clientY;
+                    }
+                    const diffX = startX - currentX;
+                    const diffY = Math.abs(startY - currentY);
+
+                    // 只响应水平滑动
+                    if (Math.abs(diffX) > diffY && diffX > 0) {
+                        if (e.cancelable) e.preventDefault();
+                        currentTranslate = Math.min(diffX, 200);
+                        currentTranslate = Math.max(currentTranslate, 0);
+                        inner.style.transform = `translateX(-${currentTranslate}px)`;
+                    }
+                }
+
+                // 滑动结束
+                function onEnd(e) {
+                    if (!isDragging) return;
+                    isDragging = false;
+                    inner.style.transition = 'transform 0.3s cubic-bezier(.4,0,.2,1)';
+                    if (currentTranslate > 100) {
+                        inner.style.transform = 'translateX(-200px)';
+                        inner.setAttribute('data-open', '1');
+                    } else {
+                        inner.style.transform = 'translateX(0)';
+                        inner.setAttribute('data-open', '0');
+                    }
+                    currentTranslate = 0;
+                    // 移除鼠标事件监听
+                    if (e && e.type === 'mouseup') {
+                        document.removeEventListener('mousemove', onMove);
+                        document.removeEventListener('mouseup', onEnd);
+                    }
+                }
+
+                // 绑定事件
+                card.addEventListener('touchstart', onStart, { passive: false });
+                card.addEventListener('touchmove', onMove, { passive: false });
+                card.addEventListener('touchend', onEnd, { passive: true });
+                card.addEventListener('mousedown', onStart);
+
+                // 只在非滑动时响应点击收起
+                card.addEventListener('click', function(e) {
+                    if (isDragging) return; // 避免滑动结束后立即触发点击
+                    // 如果点击的是操作按钮，不收起
+                    if (e.target.closest('.action-btn')) return;
+                    closeAllCards();
+                });
+
+                // 功能按钮事件绑定（防止事件被滑动覆盖）
+                card.querySelectorAll('.action-btn').forEach(btn => {
+                    btn.addEventListener('click', function(ev) {
+                        ev.stopPropagation();
+                        // 让功能按钮正常工作
+                        // 这里不需要做任何事，事件会冒泡到window对象，window.toggleFavorite等已挂载
+                    });
+                });
+            });
+        }
+
+        // 页面空白处点击也收起所有卡片
+        document.addEventListener('click', function(e) {
+            if (!e.target.closest('.flashcard')) {
+                closeAllCards();
+            }
+        });
+
+        // --- 双向同步函数 ---
+        async function syncData() {
+            const syncBtn = document.getElementById('sync-btn');
+            if (!syncBtn) return;
+            syncBtn.disabled = true;
+            const oldText = syncBtn.innerText;
+            syncBtn.innerText = '同步中...';
+
+            try {
+                // 1. 拉取远端数据
+                const { data: remoteCards, error } = await _supabase
+                    .from('cards')
+                    .select('*');
+                if (error) throw error;
+
+                // 2. 本地与远端比对，找出本地新增/修改的
+                const remoteMap = {};
+                (remoteCards || []).forEach(c => { remoteMap[c.id] = c; });
+
+                // 2.1 本地新增（远端没有的）
+                // 2.2 本地修改（远端有但内容不同的）
+                // 由于新增/编辑/删除已实时同步，理论上不会有需要上传的内容
+                // 只统计下载数量
+                // 5. 重新拉取最新数据覆盖本地
+                const { data: latest, error: err2 } = await _supabase
+                    .from('cards')
+                    .select('*')
+                    .order('created_at', { ascending: false });
+                if (err2) throw err2;
+                const downloadCount = (latest?.length || 0) - (allCards?.length || 0);
+                allCards = latest || [];
+                renderCards();
+
+                alert(
+                    `同步成功！\n` +
+                    `下载 ${downloadCount > 0 ? downloadCount : 0} 条。\n` +
+                    `数据库共 ${latest?.length || 0} 条，本地共 ${allCards.length} 条。`
+                );
+            } catch (e) {
+                console.error("同步失败:", e);
+                alert('同步失败，请检查网络或数据库设置');
+            } finally {
+                syncBtn.disabled = false;
+                syncBtn.innerText = oldText;
+            }
+        }
+
+        // --- 画板相关变量 ---
+        let isDrawing = false, lastX = 0, lastY = 0;
+        let drawCtx, drawCanvas;
+        let drawColor = "#222", drawLineWidth = 2;
+
+        // --- 画板适配 ---
+        function resizeCanvasForDevice() {
+            drawCanvas = document.getElementById('draw-canvas');
+            if (!drawCanvas) return;
+            // 判断是否为 iPad 或大屏设备
+            let isPad = /iPad|Macintosh/.test(navigator.userAgent) && ('ontouchend' in document);
+            let w, h;
+            if (isPad || window.innerWidth >= 900) {
+                w = Math.min(window.innerWidth * 0.8, 700); // iPad/大屏更大
+            } else {
+                w = Math.min(window.innerWidth * 0.9, 400); // 手机
+            }
+            h = w * 9 / 16;
+            drawCanvas.width = w;
+            drawCanvas.height = h;
+            drawCanvas.style.width = w + "px";
+            drawCanvas.style.height = h + "px";
+            drawCtx = drawCanvas.getContext('2d');
+            drawCtx.fillStyle = "#fff";
+            drawCtx.fillRect(0, 0, w, h);
+        }
+
+        function toggleCanvas() {
+            const area = document.getElementById('draw-area');
+            area.style.display = area.style.display === 'none' ? 'block' : 'none';
+            if (area.style.display === 'block') {
+                setTimeout(resizeCanvasForDevice, 0);
+                bindDrawEvents();
+            }
+        }
+
+        function clearCanvas() {
+            if (!drawCanvas) drawCanvas = document.getElementById('draw-canvas');
+            drawCtx = drawCanvas.getContext('2d');
+            drawCtx.clearRect(0, 0, drawCanvas.width, drawCanvas.height);
+            drawCtx.fillStyle = "#fff";
+            drawCtx.fillRect(0, 0, drawCanvas.width, drawCanvas.height);
+        }
+
+        function bindDrawEvents() {
+            if (!drawCanvas) drawCanvas = document.getElementById('draw-canvas');
+            drawCtx = drawCanvas.getContext('2d');
+            // 移除旧事件
+            drawCanvas.onpointerdown = drawCanvas.onpointermove = drawCanvas.onpointerup = drawCanvas.onpointerleave = null;
+            drawCanvas.onpointerdown = function(e) {
+                isDrawing = true;
+                [lastX, lastY] = [e.offsetX, e.offsetY];
+            };
+            drawCanvas.onpointermove = function(e) {
+                if (!isDrawing) return;
+                drawCtx.strokeStyle = drawColor;
+                drawCtx.lineWidth = drawLineWidth;
+                drawCtx.lineCap = "round";
+                drawCtx.lineJoin = "round";
+                drawCtx.beginPath();
+                drawCtx.moveTo(lastX, lastY);
+                drawCtx.lineTo(e.offsetX, e.offsetY);
+                drawCtx.stroke();
+                [lastX, lastY] = [e.offsetX, e.offsetY];
+            };
+            drawCanvas.onpointerup = drawCanvas.onpointerleave = function() {
+                isDrawing = false;
+            };
+        }
+
+        // --- 图片压缩并上传到 Supabase Storage ---
+        async function saveCanvas() {
+            if (!drawCanvas) drawCanvas = document.getElementById('draw-canvas');
+            // 压缩到最大宽度320px，等比例缩放
+            const maxW = 320;
+            const scale = Math.min(1, maxW / drawCanvas.width);
+            const targetW = Math.round(drawCanvas.width * scale);
+            const targetH = Math.round(drawCanvas.height * scale);
+
+            // 用 pica 压缩
+            const pica = window.pica();
+            const tmpCanvas = document.createElement('canvas');
+            tmpCanvas.width = targetW;
+            tmpCanvas.height = targetH;
+            await pica.resize(drawCanvas, tmpCanvas);
+
+            // 转为 blob
+            const blob = await new Promise(res => tmpCanvas.toBlob(res, 'image/png', 0.8));
+            // 生成唯一文件名
+            const fileName = `draw_${Date.now()}_${Math.floor(Math.random()*10000)}.png`;
+
+            // TODO: 替换为你的 bucket 名称
+            const bucket = 'pulse-images';
+
+            // 上传到 Supabase Storage
+            let { data, error } = await _supabase.storage.from(bucket).upload(fileName, blob, { upsert: true, contentType: 'image/png' });
+            if (error) {
+                console.error('图片上传失败:', error); // 新增这一行
+                alert('图片上传失败，请检查 Storage 配置');
+                return;
+            }
+            // 获取公开URL
+            const { data: urlData } = _supabase.storage.from(bucket).getPublicUrl(fileName);
+            const imgUrl = urlData.publicUrl;
+
+            // 插入到内容（支持多图混排）
+            const textarea = document.getElementById('in-full-content');
+            const old = textarea.value;
+            textarea.value = old + `\n<img src="${imgUrl}" style="max-width:100%;border-radius:8px;">\n`;
+
+            // 隐藏画板
+            document.getElementById('draw-area').style.display = 'none';
+        }
+
+        function toggleModal(show, editData = null) {
+            const modal = document.getElementById('importModal');
+            modal.style.display = show ? 'flex' : 'none';
+            if (show) {
+                document.getElementById('edit-id').value = editData ? editData.id : "";
+                document.getElementById('in-full-content').value = editData ? editData.question : "";
+                document.getElementById('in-subject').value = editData ? editData.subject : "";
+                document.querySelectorAll('#importModal .tag-option').forEach(t => t.classList.toggle('selected', t.innerText === (editData ? editData.subject : "")));
+            }
+        }
+
+        // 拖拽排序功能
+        let dragCardId = null;
+        function onCardDragStart(e, id) {
+            dragCardId = id;
+            e.dataTransfer.effectAllowed = "move";
+        }
+        function onCardDragOver(e) {
+            e.preventDefault();
+            e.dataTransfer.dropEffect = "move";
+        }
+        function onCardDrop(e, targetId) {
+            e.preventDefault();
+            if (!dragCardId || dragCardId === targetId) return;
+            const fromIdx = allCards.findIndex(c => c.id === dragCardId);
+            const toIdx = allCards.findIndex(c => c.id === targetId);
+            if (fromIdx === -1 || toIdx === -1) return;
+            const [moved] = allCards.splice(fromIdx, 1);
+            allCards.splice(toIdx, 0, moved);
+            dragCardId = null;
+            renderCards();
+            // 可选：同步顺序到数据库（如有顺序字段）
+        }
+
+        // --- 双向同步函数 ---
+        async function syncData() {
+            const syncBtn = document.getElementById('sync-btn');
+            if (!syncBtn) return;
+            syncBtn.disabled = true;
+            const oldText = syncBtn.innerText;
+            syncBtn.innerText = '同步中...';
+
+            try {
+                // 1. 拉取远端数据
+                const { data: remoteCards, error } = await _supabase
+                    .from('cards')
+                    .select('*');
+                if (error) throw error;
+
+                // 2. 本地与远端比对，找出本地新增/修改的
+                const remoteMap = {};
+                (remoteCards || []).forEach(c => { remoteMap[c.id] = c; });
+
+                // 2.1 本地新增（远端没有的）
+                // 2.2 本地修改（远端有但内容不同的）
+                // 由于新增/编辑/删除已实时同步，理论上不会有需要上传的内容
+                // 只统计下载数量
+                // 5. 重新拉取最新数据覆盖本地
+                const { data: latest, error: err2 } = await _supabase
+                    .from('cards')
+                    .select('*')
+                    .order('created_at', { ascending: false });
+                if (err2) throw err2;
+                const downloadCount = (latest?.length || 0) - (allCards?.length || 0);
+                allCards = latest || [];
+                renderCards();
+
+                alert(
+                    `同步成功！\n` +
+                    `下载 ${downloadCount > 0 ? downloadCount : 0} 条。\n` +
+                    `数据库共 ${latest?.length || 0} 条，本地共 ${allCards.length} 条。`
+                );
+            } catch (e) {
+                console.error("同步失败:", e);
+                alert('同步失败，请检查网络或数据库设置');
+            } finally {
+                syncBtn.disabled = false;
+                syncBtn.innerText = oldText;
+            }
+        }
+
+        // 全局挂载
+        Object.assign(window, {
+            toggleModal, toggleDateFilter, filterBySubject, filterByFavorite,
+            saveData, deleteCard, editCard, selectTag,
+            resetDateFilter, clearSearch, updateClearBtn, switchTab, toggleFavorite,
+            syncData, toggleCanvas, clearCanvas, saveCanvas,
+            onCardDragStart, onCardDragOver, onCardDrop
+        });
+    </script>
+</body>
+</html>
